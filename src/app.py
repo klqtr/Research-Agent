@@ -21,7 +21,7 @@ from .tracking import WatchService, watch_loop
 from .references import reference_candidates
 from .research_agent import ResearchAgent
 from .model_budget import ModelBudget
-from .versions import compare_version_facts
+from .versions import compare_version_abstracts, compare_version_facts
 from .translation import translate_segments,translate_page
 from .research_map import research_map
 from .tools import csv_analysis, diff_versions, download_arxiv_pdf, future_work, graph, recommend_results, search_arxiv, writing_outline
@@ -187,8 +187,14 @@ def create_app(settings=None):
         return agent.run(state["objective"],selected,state["use_model"],state["version_policy"],state.get("explicit_version"),state["allow_network"],run_id=run_id)
 
     @app.get("/api/version-facts")
-    def version_facts(first: str, second: str, q: str=""):
-        return compare_version_facts(store.get(first),store.get(second),q[:6000])
+    def version_facts(first: str, second: str, q: str = "", scope: str = ""):
+        if scope not in ("", "abstract"):
+            raise ValueError("未知版本对照范围")
+        old, new = store.get(first), store.get(second)
+        result = compare_version_facts(old, new, q[:6000])
+        if scope == "abstract":
+            result["abstract_comparison"] = compare_version_abstracts(old, new)
+        return result
 
     class ProbeRequest(BaseModel):
         inference: bool=False

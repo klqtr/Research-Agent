@@ -1,0 +1,35 @@
+{
+  "fusion_quota": {
+    "all_targets_found": 11,
+    "answerable_cases": 12,
+    "targets_found": 13,
+    "targets": 14,
+    "multi_all_found": 1,
+    "multi_cases": 2,
+    "unanswerable_empty_retrieval": 1,
+    "unanswerable_cases": 3,
+    "median_latency_ms": 47.457
+  },
+  "fusion_quota_hardware_facets": {
+    "all_targets_found": 11,
+    "answerable_cases": 12,
+    "targets_found": 13,
+    "targets": 14,
+    "multi_all_found": 1,
+    "multi_cases": 2,
+    "unanswerable_empty_retrieval": 1,
+    "unanswerable_cases": 3,
+    "median_latency_ms": 50.108
+  },
+  "fusion_quota_coverage_rerank": {
+    "all_targets_found": 10,
+    "answerable_cases": 12,
+    "targets_found": 12,
+    "targets": 14,
+    "multi_all_found": 1,
+    "multi_cases": 2,
+    "unanswerable_empty_retrieval": 1,
+    "unanswerable_cases": 3,
+    "median_latency_ms": 47.963
+  }
+}

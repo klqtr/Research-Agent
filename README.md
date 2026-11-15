@@ -48,6 +48,8 @@ OCR 使用 PyMuPDF 内置引擎和官方 Tesseract 英语语言数据，位于 `
 
 翻译 `/api/translate`及按页`/api/papers/{id}/pages/{n}/translation`要求真实模型，返回段落ID/bbox对齐、术语和识别到的公式/数字/引文保护检查；丢失、重复标记或缺段落会拒收。UI可点译文段落对照原文，切页后的旧响应不覆盖新页。**完整性契约不代表真实翻译质量，当前未验收真实翻译**。
 
+在「证据问答」中可从结论旁点击论文、版本和页码，直接高亮对应原文。在「文献工作台」同时保留 FNO v1/v3 后，点击「比较差异」可阅读两版摘要、逐句变化及两侧原文定位。摘要对照要求首页能识别独立的 Abstract 与 Introduction 边界。见[操作手册](docs/USER_AND_TECHNICAL_MANUAL/05_USER_MANUAL.md)。
+
 ## 实际实现与差距
 
 |官方模块|已实现且可运行|仍缺少|

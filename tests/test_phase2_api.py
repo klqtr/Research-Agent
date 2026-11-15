@@ -1,3 +1,6 @@
+from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
 from src.app import create_app
 from src.config import Settings
@@ -33,3 +36,37 @@ def test_research_map_uses_known_dates_and_keeps_hypotheses_empty(tmp_path):
     result=client.get("/api/research-map").json()
     assert result["timeline"][0]["first_submitted"] is None
     assert result["timeline"][0]["date_status"]=="unknown_not_inferred"
+
+
+def test_real_fno_abstract_comparison_and_pdf_anchors(tmp_path):
+    sources = Path(__file__).resolve().parents[1] / "data/phase2_papers"
+    paths = [sources / f"2010.08895v{version}.pdf" for version in (1, 3)]
+    if not all(path.is_file() for path in paths):
+        pytest.skip("真实 FNO 修订版 PDF 未下载")
+    with TestClient(create_app(Settings(data_dir=tmp_path))) as client:
+        ids = []
+        for path in paths:
+            response = client.post("/api/papers?decision=keep_both",
+                                   files={"file": (path.name, path.read_bytes())})
+            assert response.status_code == 200
+            ids.append(response.json()["paper_id"])
+        params = {"first": ids[1], "second": ids[0]}
+        original = client.get("/api/version-facts", params=params).json()
+        scoped = client.get("/api/version-facts", params={**params, "scope": "abstract"}).json()
+        comparison = scoped.pop("abstract_comparison")
+        assert original == scoped
+        assert comparison["status"] == "compared"
+        assert any("zero-shot super-resolution" in sentence
+                   for change in comparison["changes"] for sentence in change["new"])
+        for key, paper_id, version, suffix in zip(("old", "new"), ids, (1, 3), ("c4", "c5")):
+            source, = comparison[key]
+            assert source["paper_id"] == paper_id and source["version"] == version and source["page"] == 1
+            assert source["chunk_id"] == f"{paper_id}:p1:{suffix}"
+            paper = client.get(f"/api/papers/{paper_id}").json()
+            chunk = next(chunk for chunk in paper["chunks"] if chunk["id"] == source["chunk_id"])
+            assert source["quote"] == chunk["text"]
+            image = client.get(f"/api/papers/{paper_id}/pages/1/image",
+                               params={"chunk_id": source["chunk_id"]})
+            assert image.status_code == 200 and image.headers["content-type"] == "image/png"
+        same = client.get("/api/version-facts", params={"first": ids[0], "second": ids[0], "scope": "abstract"})
+        assert same.json()["abstract_comparison"]["status"] == "same_document"

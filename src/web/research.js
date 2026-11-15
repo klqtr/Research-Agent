@@ -9,16 +9,38 @@ function researchBody(useModel){
  return {question:$("question").value,paper_ids:[...document.querySelectorAll('input[name="paper"]:checked')].map(item=>item.value),use_model:useModel,
          version_policy:policy,explicit_version:policy==="explicit"?Number($("explicit-version").value):null,allow_network:$("research-network").checked};
 }
+function sourceButton(paperId,page,chunkId,label){
+ return '<button type="button" data-research-paper="'+esc(paperId)+'" data-research-page="'+esc(page)+'" data-research-chunk="'+esc(chunkId)+'">'+esc(label)+' ↗</button>';
+}
+
+for(const id of ["answer","version-facts"]){
+ $(id).addEventListener("click",event=>{
+  const button=event.target.closest("button[data-research-paper]");
+  if(!button)return;
+  const {researchPaper,researchPage,researchChunk}=button.dataset;
+  return busy(button,()=>read(researchPaper,Number(researchPage),researchChunk));
+ });
+}
+
 function renderResearch(result){
  lastResearchRun=result.run_id;
  const synthesis=result.synthesis||{claims:[],audit:[]},context=result.version_context||{},accounting=result.accounting||{};
+ const evidence=result.evidence||[];
+ const byChunk=new Map(evidence.map(item=>[item.id,item]));
  $("trace").textContent=`运行 ${result.run_id}\n${result.phase} · ${result.rounds||0} 轮模型 · ${result.tool_count||0} 次工具\n`+result.trace.map(item=>`${item.phase} / ${item.tool||item.round||""} / ${item.status||""}`).join("\n");
  $("answer").innerHTML=`<span class="badge">${esc(modeLabels[result.mode]||result.mode)}</span><p>${esc(result.limitations)}</p>${result.fallback_reason?`<p>${esc(result.fallback_reason)}</p>`:""}<p>版本策略 ${esc(context.policy)} · ${context.selected_ids?.length||0} 份来源 · ${context.warnings?.length||0} 份较旧版本提示</p><button id="resume-research">读取 / 恢复此工作流</button>`+
-  (synthesis.claims.length?"<h2>来源表述 / 需科研人员复核</h2>":"<h2>当前未发布可核验结论</h2>")+synthesis.claims.map(claim=>`<article class="evidence"><blockquote>${esc(claim.text)}</blockquote><small>通过保守引文关卡；不证明现实事实或一般语义蕴含。</small></article>`).join("")+
+  (synthesis.claims.length?"<h2>来源表述 / 需科研人员复核</h2>":"<h2>当前未发布可核验结论</h2>")+synthesis.claims.map(claim=>{
+   const links=[...new Set((claim.citations||[]).map(ref=>ref.chunk_id))].map(id=>{
+    const source=byChunk.get(id);
+    if(!source)return "<p>此引文在当前运行记录中没有可跳转的证据。</p>";
+    const version=source.source_version==null?"版本未知":"v"+source.source_version;
+    return sourceButton(source.paper_id,source.page,source.id,source.title+" · "+version+" · 第 "+source.page+" 页");
+   }).join(" ");
+   return '<article class="evidence"><blockquote>'+esc(claim.text)+'</blockquote>'+links+'</article>';
+  }).join("")+
   `<h3>逐项支持度</h3>`+(synthesis.audit||[]).map(item=>`<p class="support-${item.release?'accepted':'review'}">${esc(supportLabels[item.status]||item.status)} · ${esc(reasonLabels[item.reason]||"需要来源复核")}</p>`).join("")+
-  `<h3>证据与版本</h3>`+(result.evidence||[]).map(item=>`<article class="evidence"><small>${esc(item.title)} / v${item.source_version||"?"} / 第${item.page}页</small><blockquote>${esc(item.text)}</blockquote><button data-research-paper="${esc(item.paper_id)}" data-research-page="${item.page}" data-research-chunk="${esc(item.id)}">定位原文 ↗</button></article>`).join("")+
+  `<h3>证据与版本</h3>`+evidence.map(item=>`<article class="evidence"><small>${esc(item.title)} / v${esc(item.source_version||"?")} / 第${esc(item.page)}页</small><blockquote>${esc(item.text)}</blockquote>${sourceButton(item.paper_id,item.page,item.id,"定位原文")}</article>`).join("")+
   `<p>本工作流预留 ${accounting.attempts_reserved||0} 次模型请求；实际费用 ${accounting.actual_cost_usd===null||accounting.actual_cost_usd===undefined?'未知 / 未计价':esc(accounting.actual_cost_usd)+' USD'}。缺少usage/单价时不填0。</p>`;
- document.querySelectorAll("[data-research-paper]").forEach(button=>button.onclick=()=>busy(button,()=>read(button.dataset.researchPaper,Number(button.dataset.researchPage),button.dataset.researchChunk)));
  $("resume-research").onclick=event=>busy(event.target,async()=>renderResearch(await api(`/api/research/${lastResearchRun}/resume`,{})));
 }
 $("ask-button").onclick=event=>busy(event.target,async()=>renderResearch(await api("/api/research",researchBody(false))));
@@ -40,10 +62,36 @@ $("translate-page").onclick=event=>busy(event.target,async()=>{
  });
  toast("译文已按段落定位并检查保护标记；真实语言质量仍需人工审阅。");
 });
+function renderAbstractComparison(comparison){
+ if(!comparison)return "";
+ const messages={
+  same_document:"请选择两个不同的修订版。",
+  versions_unconfirmed:"无法确认两个不同的修订版本。",
+  abstract_unavailable:"未能从两个版本的 PDF 首页可靠定位摘要。可查看正文块差异。"
+ };
+ if(comparison.status!=="compared")return "<h3>摘要对照</h3><p>"+esc(messages[comparison.status])+"</p>";
+ const sides=[comparison.old,comparison.new].map(sources=>
+  '<section class="evidence"><h4>v'+esc(sources[0].version)+'</h4>'+sources.map(source=>
+   "<blockquote>"+esc(source.quote)+"</blockquote>"+
+   sourceButton(source.paper_id,source.page,source.chunk_id,"v"+source.version+" · 第 "+source.page+" 页 · 定位原文")
+  ).join("")+"</section>"
+ ).join("");
+ const changes=comparison.changes.map(change=>{
+  const label={insert:"新增句",delete:"移除句",replace:"表述变化"}[change.kind];
+  return "<li><strong>"+esc(label)+"</strong>"+
+   (change.old.length?"<p>旧版："+esc(change.old.join(" "))+"</p>":"")+
+   (change.new.length?"<p>新版："+esc(change.new.join(" "))+"</p>":"")+"</li>";
+ }).join("");
+ return '<h3>摘要对照</h3><p>按 PDF 摘要文字比较，请对照原页核实表述及其含义。</p><div class="two-col">'+sides+"</div>"+
+  (changes?"<ul>"+changes+"</ul>":"<p>可对齐的摘要文字未发现变化。</p>");
+}
+
 $("diff-button").onclick=event=>busy(event.target,async()=>{
  const first=$("version-first").value,second=$("version-second").value;
+ if(!first||!second)throw new Error("请先导入并选择要比较的论文");
+ $("version-facts").textContent="";
  const diff=await api(`/api/diff?first=${encodeURIComponent(first)}&second=${encodeURIComponent(second)}`);$("diff-output").textContent=diff.diff||"正文块无差异";
- try{const facts=await api(`/api/version-facts?first=${encodeURIComponent(first)}&second=${encodeURIComponent(second)}`);$("version-facts").innerHTML=`<p>${esc(facts.limitations||"")}</p>`+facts.changes.map(change=>`<article class="evidence"><h4>数值变化候选 · 需复核</h4><p>v${change.old.version} 第${change.old.page}页 → v${change.new.version} 第${change.new.page}页</p><blockquote>${esc(change.old.quote)}</blockquote><blockquote>${esc(change.new.quote)}</blockquote></article>`).join("")+(facts.changes.length?"":"<p>未发现当前规则覆盖的数值变化；不代表结论没有改变。上方仍提供真实原文差异。</p>");}
+ try{const facts=await api(`/api/version-facts?first=${encodeURIComponent(first)}&second=${encodeURIComponent(second)}&scope=abstract`);$("version-facts").innerHTML=renderAbstractComparison(facts.abstract_comparison)+`<p>${esc(facts.limitations||"")}</p>`+facts.changes.map(change=>`<article class="evidence"><h4>数值变化候选 · 需复核</h4><div class="two-col">${[change.old,change.new].map(source=>`<section><blockquote>${esc(source.quote)}</blockquote>${sourceButton(source.paper_id,source.page,source.chunk_id,"v"+source.version+" · 第 "+source.page+" 页 · 定位原文")}</section>`).join("")}</div></article>`).join("")+(facts.changes.length?"":"<p>未发现当前规则覆盖的数值变化。</p>");}
  catch(error){$("version-facts").textContent=error.message;}
 });
 $("load-research-map").onclick=event=>busy(event.target,async()=>{

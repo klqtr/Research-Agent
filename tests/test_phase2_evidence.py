@@ -1,6 +1,6 @@
 import pytest
 from src.evidence_verifier import verify_claims
-from src.versions import select_versions, annotate_evidence, compare_version_facts
+from src.versions import select_versions, annotate_evidence, compare_version_abstracts, compare_version_facts
 
 
 def paper(identifier="p1",version=1,text="Training uses eight GPUs."):
@@ -48,6 +48,20 @@ def test_anchored_numeric_version_change_is_only_a_candidate():
     assert "requires_review" in result["changes"][0]["status"]
     new["arxiv_id"]="2005.14165"
     with pytest.raises(ValueError):compare_version_facts(old,new)
+
+
+def test_abstract_requires_explicit_source_boundaries_and_preserves_unchanged_text():
+    old, new = paper(), paper("p2", 2)
+    assert compare_version_abstracts(old, new)["status"] == "abstract_unavailable"
+    for source in (old, new):
+        body, = source["chunks"]
+        header = dict(body, id=source["id"]+":header", text="ABSTRACT")
+        end = dict(body, id=source["id"]+":intro", text="1. Introduction")
+        source["chunks"] = [header, body, end]
+    result = compare_version_abstracts(old, new)
+    assert result["status"] == "compared" and result["changes"] == []
+    new["version"] = None
+    assert compare_version_abstracts(old, new)["status"] == "versions_unconfirmed"
 
 
 def test_conflicting_cited_versions_and_truncated_pdf_line_are_not_released():

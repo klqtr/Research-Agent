@@ -1,5 +1,7 @@
 """Version policy, evidence annotation and anchored candidate fact changes."""
+import re
 from difflib import SequenceMatcher
+from unicodedata import normalize
 from .evidence_verifier import normalized, quantities
 from .retrieval import terms
 
@@ -27,6 +29,52 @@ def annotate_evidence(evidence,papers):
     by_id={paper["id"]:paper for paper in papers}
     return [{**chunk,"source_version":by_id[chunk["paper_id"]].get("version"),"source_family":family(by_id[chunk["paper_id"]]),
              "source_url":(f"https://arxiv.org/abs/{by_id[chunk['paper_id']]['arxiv_id']}v{by_id[chunk['paper_id']]['version']}" if by_id[chunk["paper_id"]].get("arxiv_id") and by_id[chunk["paper_id"]].get("version") else "local_document")} for chunk in evidence]
+
+
+def _abstract_sources(paper):
+    """Require explicit first-page boundaries before attributing text to the abstract."""
+    sources = []
+    inside = False
+    for chunk in paper["chunks"]:
+        if chunk["page"] != 1 or chunk.get("mode") != "native":
+            continue
+        quote = chunk["text"]
+        if re.fullmatch(r"abstract", quote.strip(), re.I):
+            inside = True
+        elif inside and re.fullmatch(r"(?:1[.\s]+)?introduction", quote.strip(), re.I):
+            return sources
+        elif inside:
+            sources.append({"paper_id": paper["id"], "version": paper["version"],
+                            "page": chunk["page"], "chunk_id": chunk["id"], "quote": quote})
+    return []
+
+
+def compare_version_abstracts(first, second):
+    if family(first) != family(second):
+        raise ValueError("摘要对照要求相同文献家族")
+    first_version, second_version = first.get("version"), second.get("version")
+    if first["id"] == second["id"]:
+        return {"status": "same_document", "changes": []}
+    if not first_version or not second_version or first_version == second_version:
+        return {"status": "versions_unconfirmed", "changes": []}
+    old, new = sorted((first, second), key=lambda paper: paper["version"])
+    before, after = _abstract_sources(old), _abstract_sources(new)
+    if not before or not after:
+        return {"status": "abstract_unavailable", "changes": []}
+
+    def sentences(sources):
+        text = " ".join(source["quote"] for source in sources)
+        return re.split(r"(?<=[.!?])\s+(?=[A-Z])", text)
+
+    def comparable(sentence):
+        return " ".join(normalize("NFKC", sentence).split())
+
+    old_sentences, new_sentences = sentences(before), sentences(after)
+    matcher = SequenceMatcher(None, list(map(comparable, old_sentences)),
+                              list(map(comparable, new_sentences)), autojunk=False)
+    changes = [{"kind": kind, "old": old_sentences[i:j], "new": new_sentences[k:l]}
+               for kind, i, j, k, l in matcher.get_opcodes() if kind != "equal"]
+    return {"status": "compared", "old": before, "new": after, "changes": changes}
 
 
 def compare_version_facts(first,second,query="",limit=30):
