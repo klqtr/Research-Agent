@@ -91,14 +91,15 @@ def writing_outline(idea, papers):
             "disclaimer": "确定性写作模板，不是 LLM 自动撰写或新颖性证明；引用元数据需人工复核。"}
 
 
-def search_arxiv(query, limit=5):
+def search_arxiv(query, limit=5, *, newest_revision=False):
     if not query.strip() or len(query) > 300:
         raise ValueError("检索词长度须为1–300")
     with httpx.Client(timeout=20, follow_redirects=False, trust_env=False) as client:
         # Quote ordinary multi-word topics as a phrase; passing bare words makes
         # arXiv interpret later words broadly and returned unrelated recent papers.
         cleaned = query.replace('"', ' ').strip()
-        response = client.get("https://export.arxiv.org/api/query", params={"search_query": 'all:"' + cleaned + '"', "max_results": min(limit, 10), "sortBy": "submittedDate", "sortOrder": "descending"})
+        sort_by = "lastUpdatedDate" if newest_revision else "submittedDate"
+        response = client.get("https://export.arxiv.org/api/query", params={"search_query": 'all:"' + cleaned + '"', "max_results": min(limit, 10), "sortBy": sort_by, "sortOrder": "descending"})
         response.raise_for_status()
     try:
         root = ET.fromstring(response.content)
@@ -109,7 +110,8 @@ def search_arxiv(query, limit=5):
     for entry in root.findall("a:entry", ns):
         abstract = entry.findtext("a:summary", "", ns)
         results.append({"title": entry.findtext("a:title", "", ns).strip(), "url": entry.findtext("a:id", "", ns),
-                        "published": entry.findtext("a:published", "", ns), "abstract": abstract.strip(),
+                        "published": entry.findtext("a:published", "", ns), "updated": entry.findtext("a:updated", "", ns),
+                        "abstract": abstract.strip(),
                         "code_available": "github.com" in abstract.lower(),
                         "reason": "按最新提交排序；摘要含 GitHub 链接时标记代码线索，尚未核验仓库可运行性。"})
     return results

@@ -48,6 +48,15 @@ class ModelClient:
     def accounting(self):
         return self.budget.snapshot() if self.budget else {"attempts_reserved":0,"reported_usage":[],"actual_cost_usd":None}
 
+    def _http_options(self):
+        proxy=self.settings.model_proxy_url
+        if not proxy:
+            return {}
+        parsed=urlsplit(proxy)
+        if parsed.scheme not in ("http","https") or parsed.hostname not in ("127.0.0.1","localhost","::1") or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ("","/"):
+            raise ValueError("模型代理仅允许明确配置的本机HTTP/HTTPS地址，不能内嵌凭据")
+        return {"proxy":proxy}
+
     def chat(self, messages, tools=None, json_mode=True, max_tokens=None):
         body={"model":self.settings.model_name,"messages":messages,"temperature":0,
               "max_tokens":max_tokens or self.settings.model_max_output_tokens}
@@ -68,7 +77,7 @@ class ModelClient:
         self._validate_endpoint()
         headers={"Authorization":f"Bearer {self.settings.model_key}"} if self.settings.model_key else {}
         try:
-            with httpx.Client(timeout=min(10,self.settings.model_timeout),trust_env=False,follow_redirects=False) as client:
+            with httpx.Client(timeout=min(10,self.settings.model_timeout),trust_env=False,follow_redirects=False,**self._http_options()) as client:
                 response=client.get(self.settings.model_base_url.rstrip("/")+"/models",headers=headers)
                 response.raise_for_status();data=response.json()
             ids=[row.get("id") for row in data.get("data",[]) if isinstance(row,dict)]
@@ -124,6 +133,9 @@ class ModelClient:
     def _request(self, body):
         s = self.settings
         self._validate_endpoint()
+        http_options=self._http_options()
+        if urlsplit(s.model_base_url).hostname=="api.deepseek.com" and s.model_deepseek_non_thinking:
+            body={**body,"thinking":{"type":"disabled"}}
         serialized=json.dumps({"messages":body.get("messages",[]),"tools":body.get("tools",[])},ensure_ascii=False)
         if len(serialized)>s.model_max_context_chars:
             raise ModelUnavailable("模型上下文超过字符安全上限；未静默截断证据或发送请求")
@@ -145,7 +157,7 @@ class ModelClient:
             except BudgetExceeded as exc:
                 raise ModelUnavailable(str(exc)) from exc
             try:
-                with httpx.Client(timeout=s.model_timeout, follow_redirects=False, trust_env=False) as client:
+                with httpx.Client(timeout=s.model_timeout, follow_redirects=False, trust_env=False,**http_options) as client:
                     response = client.post(s.model_base_url.rstrip("/") + "/chat/completions", json=body, headers=headers)
                 if body.get("tools") and response.status_code in (400,404,422,501):
                     self.budget.finish(reservation,"tool_request_rejected")

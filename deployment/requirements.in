@@ -1,0 +1,6 @@
+PyMuPDF==2.1
+fastapi==0.163.1
+starlette==1.10.0
+uvicorn==0.37.0
+python-multipart==0.0.34
+httpx==0.28.1

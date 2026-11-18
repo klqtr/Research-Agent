@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .model import ModelClient, ModelUnavailable, ModelCapabilityUnsupported, SYSTEM
 from .retrieval import retrieve, terms
 from .evidence_verifier import verify_claims
+from .evidence_review import build_evidence_review
 from .versions import select_versions, annotate_evidence, compare_version_facts, family
 from .tools import graph, future_work, writing_outline, search_arxiv
 from .run_state import RunJournal, corpus_fingerprint
@@ -147,6 +148,11 @@ class ResearchAgent:
             state=self.journal.create(objective,papers,use_model=use_model,allow_network=allow_network,version_policy=version_policy,explicit_version=explicit_version,facet_rerank=facet_rerank,verification=verification)
         selected,version_info=select_versions(papers,version_policy,explicit_version)
         state["version_context"]=version_info
+        state["review_sources"] = [
+            {"paper_id": paper["id"], "title": paper["title"],
+             "version": paper.get("version"), "family": family(paper)}
+            for paper in selected
+        ]
         state["intent"]=intent_hints(objective)
         if not use_model:
             for name in ("search_library","versions","retrieve"):
@@ -220,4 +226,5 @@ class ResearchAgent:
 
     def result(self,state):
         return {key:state.get(key) for key in ("run_id","phase","mode","trace","outputs","synthesis","evidence","version_context","intent","rounds","tool_count","fallback_reason","accounting")} | {
+            "evidence_review": build_evidence_review(state),
             "max_steps":self.settings.agent_max_tools,"limitations":"真实模型能力须由授权端点实测；替身协议测试不代表模型效果。支持关卡保守放行完整原文，未解决普适语义蕴含；状态恢复只在同一证据集合/权限内。"}

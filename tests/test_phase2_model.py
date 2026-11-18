@@ -103,3 +103,25 @@ def test_capability_probe_never_exceeds_two_inference_requests_on_timeout(monkey
     transport(monkeypatch,handle)
     result=ModelClient(settings(tmp_path)).probe_capabilities()
     assert len(posts)==2 and result["accounting"]["attempts_reserved"]==2
+
+
+def test_official_deepseek_explicit_non_thinking_only_for_that_host(monkeypatch,tmp_path):
+    bodies=[]
+    def handle(request):bodies.append(json.loads(request.content));return response()
+    transport(monkeypatch,handle)
+    official=settings(tmp_path,model_base_url="https://api.deepseek.com")
+    ModelClient(official).complete("JSON question")
+    ModelClient(replace(official,model_base_url="https://example.org/v1")).complete("JSON question")
+    assert bodies[0]["thinking"]=={"type":"disabled"}
+    assert "thinking" not in bodies[1]
+
+
+def test_proxy_rejects_remote_or_embedded_credentials_before_reservation(tmp_path):
+    for proxy in ("http://example.org:8080","http://user:secret@127.0.0.1:8080"):
+        with pytest.raises(ValueError):ModelClient(settings(tmp_path,model_proxy_url=proxy)).complete("JSON question")
+    assert not (tmp_path/"model_budget.sqlite3").exists()
+
+
+def test_explicit_local_proxy_options_and_disabled_ambient_proxy(tmp_path):
+    client=ModelClient(settings(tmp_path,model_proxy_url="http://127.0.0.1:7897"))
+    assert client._http_options()=={"proxy":"http://127.0.0.1:7897"}

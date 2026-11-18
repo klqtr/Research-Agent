@@ -75,6 +75,7 @@ class ModelBudget:
                 "attempts_reserved":len(rows),"reserved_token_units":sum(row[0] for row in rows),
                 "reserved_cost_usd":sum(row[1] for row in rows) if rows and all(row[1] is not None for row in rows) else None,
                 "reported_usage":usage,"actual_cost_usd":actual_cost,"actual_usage_complete":complete,
+                "cost_estimate_note":"actual_cost_usd为历史兼容字段：使用报告Token乘配置单价的估算，不是供应商账单；未按缓存折扣/峰谷时段自动结算。",
                 "reported_prompt_tokens":sum(item["prompt_tokens"] for item in usage) if complete else None,
                 "reported_completion_tokens":sum(item["completion_tokens"] for item in usage) if complete else None,
                 "reservation_note":"保守UTF-8字节预留，不是模型Tokenizer或实际费用；失败/重试也计入，缺usage/单价时实际费用为null。"}

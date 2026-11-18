@@ -29,6 +29,8 @@ class Settings:
     model_base_url: str = os.getenv("RESEARCHTRACE_MODEL_BASE_URL", "http://127.0.0.1:11434/v1")
     model_name: str = os.getenv("RESEARCHTRACE_MODEL_NAME", "")
     model_key: str = os.getenv("RESEARCHTRACE_MODEL_API_KEY", "")
+    model_proxy_url: str = os.getenv("RESEARCHTRACE_MODEL_PROXY_URL", "")
+    model_deepseek_non_thinking: bool = os.getenv("RESEARCHTRACE_MODEL_DEEPSEEK_NON_THINKING", "true").lower() == "true"
     model_timeout: float = float(os.getenv("RESEARCHTRACE_MODEL_TIMEOUT", "45"))
     model_max_attempts: int = 2
     model_max_context_chars: int = int(os.getenv("RESEARCHTRACE_MODEL_MAX_CONTEXT_CHARS", "48000"))
@@ -42,3 +44,11 @@ class Settings:
     agent_max_tools: int = 6
     ocr_language: str = os.getenv("RESEARCHTRACE_OCR_LANGUAGE", "eng")
     tessdata_dir: str = os.getenv("RESEARCHTRACE_TESSDATA_DIR", "data/tessdata")
+    mail_enabled: bool = os.getenv("RESEARCHTRACE_MAIL_ENABLED", "false").lower() == "true"
+    mail_host: str = os.getenv("RESEARCHTRACE_MAIL_SMTP_HOST", "")
+    mail_port: str = os.getenv("RESEARCHTRACE_MAIL_SMTP_PORT", "465")
+    mail_security: str = os.getenv("RESEARCHTRACE_MAIL_SMTP_SECURITY", "ssl")
+    mail_user: str = os.getenv("RESEARCHTRACE_MAIL_SMTP_USER", "")
+    mail_password: str = os.getenv("RESEARCHTRACE_MAIL_SMTP_PASSWORD", "")
+    mail_from: str = os.getenv("RESEARCHTRACE_MAIL_FROM", "")
+    mail_to: str = os.getenv("RESEARCHTRACE_MAIL_TO", "")

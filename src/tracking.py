@@ -164,5 +164,5 @@ async def watch_loop(service):
         try:
             await asyncio.to_thread(service.tick)
         except Exception as exc:
-            logging.warning("Tracking scheduler iteration failed: %s", type(exc).__name__)
+            logging.warning("%s scheduler iteration failed: %s", type(service).__name__, type(exc).__name__)
         await asyncio.sleep(60)

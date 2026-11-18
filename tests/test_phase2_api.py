@@ -70,3 +70,48 @@ def test_real_fno_abstract_comparison_and_pdf_anchors(tmp_path):
             assert image.status_code == 200 and image.headers["content-type"] == "image/png"
         same = client.get("/api/version-facts", params={"first": ids[0], "second": ids[0], "scope": "abstract"})
         assert same.json()["abstract_comparison"]["status"] == "same_document"
+
+
+def test_evidence_review_keeps_three_sources_and_refuses_unobserved_power(tmp_path):
+    sources = Path(__file__).resolve().parents[1] / "data/papers"
+    paths = [sources / name for name in ("1706.03762v1.pdf", "1706.03762v7.pdf", "1810.04805v2.pdf")]
+    if not all(path.is_file() for path in paths):
+        pytest.skip("真实 Transformer 两版和 BERT PDF 未下载")
+    with TestClient(create_app(Settings(data_dir=tmp_path))) as client:
+        ids = []
+        for path in paths:
+            upload = client.post("/api/papers?decision=keep_both",
+                                 files={"file": (path.name, path.read_bytes())})
+            assert upload.status_code == 200
+            ids.append(upload.json()["paper_id"])
+        request = {"paper_ids": ids, "version_policy": "all",
+                   "question": "Compare the training GPU and TPU hardware of Transformer and BERT."}
+        response = client.post("/api/research", json=request)
+        assert response.status_code == 200
+        run = response.json()
+        review = run["evidence_review"]
+        assert run["rounds"] == 0 and review["focus"] == "accelerators"
+        hardware = review["fields"]["accelerators"]
+        assert hardware["status"] == "different_units"
+        assert [source["paper_id"] for source in hardware["sources"]] == ids
+        assert [source["version"] for source in hardware["sources"]] == [1, 7, 2]
+        assert hardware["sources"][0]["family"] == hardware["sources"][1]["family"]
+        assert hardware["sources"][1]["family"] != hardware["sources"][2]["family"]
+        evidence = {row["id"]: row for row in run["evidence"]}
+        for source in hardware["sources"]:
+            assert source["observations"]
+            for item in source["observations"]:
+                actual = evidence[item["chunk_id"]]
+                assert actual["paper_id"] == source["paper_id"] and actual["page"] == item["page"]
+                assert item["excerpt"] == actual["text"] and item["quote"] in item["excerpt"]
+        read_back = client.get("/api/research/"+run["run_id"]).json()
+        resumed = client.post("/api/research/"+run["run_id"]+"/resume").json()
+        assert review == read_back["evidence_review"] == resumed["evidence_review"]
+
+        request["question"] = "What was the measured average electrical power draw in watts per GPU?"
+        review = client.post("/api/research", json=request).json()["evidence_review"]
+        assert review["focus"] == "measured_power"
+        power = review["fields"]["measured_power"]
+        assert power["status"] == "insufficient"
+        assert [source["paper_id"] for source in power["sources"]] == ids
+        assert all(not source["observations"] for source in power["sources"])

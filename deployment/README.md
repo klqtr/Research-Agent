@@ -1,0 +1,7 @@
+# 部署源码与模板
+
+本目录保存实际部署相关代码和经过实例地址脱敏的Nginx模板，不含登录凭据、证书、私钥、认证文件、wheelhouse、Linux锁文件、运行配置或服务器记录。
+
+本地运行优先使用项目根目录README、Dockerfile和docker-compose.yml。这里的Dockerfile用于服务器离线发布：需要先按requirements.in准备Linux目标平台wheelhouse及requirements.linux-amd64.lock，使用verify_wheelhouse.py核对来源与哈希，再按build_release.py规定构建发布上下文。源代码位于发布上下文src目录，judge_web.py用于构建时应用评委界面限制。
+
+Nginx里的demo.example.com是配置占位域名；证书与Basic认证文件由部署者在自己的服务器私下配置。模板不能直接套用到未知实例。HTTPS访问身份和模型API Key应分开管理。上传、检索和Agent权限由Nginx白名单控制，应用端口仅绑定主机回环。源码自身仍是共享演示文库模式，不提供用户级租户隔离。

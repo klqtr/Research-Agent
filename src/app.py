@@ -2,7 +2,6 @@
 import hashlib
 import logging
 import asyncio
-import contextlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 import httpx
@@ -12,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from .agent import answer
 from .config import Settings
+from .mail_digest import PaperDigestService, smtp_ready
 from .model import ModelClient, ModelUnavailable
 from .parsing import duplicates, parse_pdf
 from .planner import workflow
@@ -33,18 +33,22 @@ def create_app(settings=None):
     settings = settings or Settings()
     store = Store(settings.data_dir)
     watch_service = WatchService(store)
+    digest_service = PaperDigestService(watch_service.repo, settings)
 
     @asynccontextmanager
     async def lifespan(app):
-        task = asyncio.create_task(watch_loop(watch_service))
-        yield
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+        tasks = [asyncio.create_task(watch_loop(service)) for service in (watch_service, digest_service)]
+        try:
+            yield
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     app = FastAPI(title="ResearchTrace 研证", version="0.2.0", lifespan=lifespan)
     app.state.store, app.state.settings = store, settings
     app.state.watch_service = watch_service
+    app.state.digest_service = digest_service
 
     @app.exception_handler(ValueError)
     async def bad_input(request, exc):
@@ -315,7 +319,22 @@ def create_app(settings=None):
 
     @app.get("/api/watchlist")
     def watches():
-        return {"watches": watch_service.repo.list(), "policy": "仅启用条目定期访问arXiv；每项最多48次，每60秒调度最多2项，默认列表为空。"}
+        subscriptions = digest_service.subscriptions()
+        return {"watches": [watch | {"mail_digest": subscriptions.get(watch["id"])} for watch in watch_service.repo.list()],
+                "mail_ready": smtp_ready(settings),
+                "policy": "站内追踪仅刷新启用条目，每项最多48次。邮件简报有独立的周期与开关。"}
+
+    class DigestUpdate(BaseModel):
+        enabled: bool
+        cadence: str = Field(default="weekly", pattern="^(daily|weekly)$")
+
+    @app.patch("/api/watchlist/{watch_id}/mail")
+    def update_digest(watch_id: int, req: DigestUpdate):
+        return digest_service.update(watch_id, req.enabled, req.cadence)
+
+    @app.get("/api/watchlist/{watch_id}/mail")
+    def preview_digest(watch_id: int):
+        return digest_service.preview(watch_id) | {"runs": digest_service.history(watch_id)}
 
     @app.post("/api/watchlist")
     def add_watch(req: WatchCreate):

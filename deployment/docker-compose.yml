@@ -1,0 +1,51 @@
+name: researchtrace
+services:
+  app:
+    image: researchtrace:${RESEARCHTRACE_RELEASE:?set the release tag}
+    build:
+      context: .
+      args:
+        PYTHON_BASE: ${RESEARCHTRACE_PYTHON_BASE:?set the validated Python base digest}
+    env_file:
+      - /opt/researchtrace/shared/runtime.env
+    environment:
+      RESEARCHTRACE_DATA_DIR: /app/data/library
+      RESEARCHTRACE_TESSDATA_DIR: /app/data/tessdata
+      RESEARCHTRACE_MAIL_ENABLED: "false"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - type: bind
+        source: /opt/researchtrace/shared/library
+        target: /app/data/library
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /opt/researchtrace/shared/tessdata
+        target: /app/data/tessdata
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=96m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    init: true
+    mem_limit: 2304m
+    cpus: 1.65
+    pids_limit: 128
+    stop_grace_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json, urllib.request; base='http://127.0.0.1:8000'; assert json.load(urllib.request.urlopen(base+'/api/health', timeout=3))['status']=='ok'; assert urllib.request.urlopen(base+'/', timeout=3).status==200"]
+      interval: 30s
+      timeout: 7s
+      start_period: 25s
+      retries: 3

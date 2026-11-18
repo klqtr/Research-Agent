@@ -66,7 +66,7 @@ $("analyze-page").onclick=e=>busy(e.target,async()=>{
 
 async function loadWatches(){
  const r=await api("/api/watchlist");
- $("watch-list").innerHTML=r.watches.map(w=>`<article class="evidence"><h3>${esc(w.query)}</h3><p>${w.enabled?"已启用":"已停用"} · 已刷新${w.runs_count}/${w.refresh_limit}次 · 间隔${w.interval_minutes}分钟</p><p>上次成功：${esc(w.last_success_at?localTime(w.last_success_at):"尚未成功刷新")} ${w.last_error?"；最近错误："+esc(w.last_error):""}</p><button data-watch-action="toggle" data-watch-id="${w.id}">${w.enabled?"停用自动追踪":w.runs_count>=w.refresh_limit?"增加2次并启用":"启用自动追踪"}</button> <button data-watch-action="refresh" data-watch-id="${w.id}">立即刷新（计入次数）</button> <button data-watch-action="history" data-watch-id="${w.id}">查看真实快照</button></article>`).join("")||"<p>没有追踪主题，系统不会进行后台检索。</p>";
+ $("watch-list").innerHTML=r.watches.map(w=>`<article class="evidence"><h3>${esc(w.query)}</h3><p>${w.enabled?"已启用":"已停用"} · 已刷新${w.runs_count}/${w.refresh_limit}次 · 间隔${w.interval_minutes}分钟</p><p>上次成功：${esc(w.last_success_at?localTime(w.last_success_at):"尚未成功刷新")} ${w.last_error?"；最近错误："+esc(w.last_error):""}</p><button data-watch-action="toggle" data-watch-id="${w.id}">${w.enabled?"停用自动追踪":w.runs_count>=w.refresh_limit?"增加2次并启用":"启用自动追踪"}</button> <button data-watch-action="refresh" data-watch-id="${w.id}">立即刷新（计入次数）</button> <button data-watch-action="history" data-watch-id="${w.id}">查看真实快照</button>${digestControls(w,r.mail_ready)}</article>`).join("")||"<p>没有追踪主题，系统不会进行后台检索。</p>";
  document.querySelectorAll("[data-watch-action]").forEach(button=>button.onclick=()=>busy(button,async()=>{
   const w=r.watches.find(w=>String(w.id)===button.dataset.watchId),action=button.dataset.watchAction;
   if(action==="toggle"){
@@ -74,12 +74,47 @@ async function loadWatches(){
    await api(`/api/watchlist/${w.id}`,body,"PATCH");await loadWatches();
   }else if(action==="refresh"){
    const result=await api(`/api/watchlist/${w.id}/refresh`,{});toast(result.status==="completed"?`已完成真实刷新，${result.new_count}个新版本/条目`:"刷新失败，错误已保存，没有使用模拟论文。");await loadWatches();
+  }else if(action==="mail-save"){
+   const form=button.closest(".digest-controls");
+   await api(`/api/watchlist/${w.id}/mail`,{
+    enabled:form.querySelector("[data-digest-enabled]").checked,
+    cadence:form.querySelector("[data-digest-cadence]").value
+   },"PATCH");
+   await loadWatches();
+   toast("论文邮件设置已保存。");
+  }else if(action==="mail-preview"){
+   renderDigestPreview(w.query,await api(`/api/watchlist/${w.id}/mail`));
   }else{
    const history=await api(`/api/watchlist/${w.id}/runs`);
    $("watch-history").innerHTML=`<h3>${esc(w.query)} / 最近真实快照</h3>`+history.runs.map(run=>`<article class="evidence"><b>${esc(run.status)} · ${esc(localTime(run.finished_at))}</b><p>新增${run.new_count}项 ${esc(run.error||"")}</p>`+run.results.map(p=>`<p>${p.is_new_to_watch?"[新] ":""}${esc(p.title)}</p>`).join("")+"</article>").join("");
   }
  }));
 }
+
+function digestControls(watch,ready){
+ const settings=watch.mail_digest||{};
+ return `<section class="digest-controls" aria-label="论文邮件简报">
+  <h4>论文邮件简报</h4>
+  <p>${!ready?"邮件服务未配置，可以先预览。":settings.enabled?"下次检查 "+esc(localTime(settings.next_due_at)):"邮件推送已关闭。"}</p>
+  <label class="check"><input type="checkbox" data-digest-enabled ${settings.enabled?"checked":""} ${!ready&&!settings.enabled?"disabled":""}> 启用邮件推送</label>
+  <label>频率 <select data-digest-cadence><option value="weekly">每周</option><option value="daily" ${settings.cadence==="daily"?"selected":""}>每天</option></select></label>
+  <button data-watch-action="mail-save" data-watch-id="${watch.id}">保存邮件设置</button>
+  <button data-watch-action="mail-preview" data-watch-id="${watch.id}">预览简报与发送记录</button>
+ </section>`;
+}
+
+function renderDigestPreview(topic,digest){
+ const statuses={preparing:"正在检索",sending:"正在提交邮件",interrupted:"准备中断",cancelled:"设置变更，已取消",
+  search_failed:"文献检索失败",empty:"没有符合条件的更新",rejected:"SMTP 未接收",uncertain:"发送状态不确定",accepted:"SMTP 已接收"};
+ $("watch-history").innerHTML=`<h3>${esc(topic)} / 邮件简报预览</h3>
+  <p>${digest.snapshot_at?"基于站内快照 · "+esc(localTime(digest.snapshot_at)):"暂无站内快照。可先点击「立即刷新」。"}</p>
+  ${digest.papers.length?"<ol>"+digest.papers.map(paper=>`<li>
+   <a target="_blank" rel="noopener noreferrer" href="${esc(paper.url)}">${esc(paper.title)}</a>
+   <p>${paper.kind==="revision"?"版本更新":"首次推荐"} · ${esc(paper.reason)}</p></li>`).join("")+"</ol>":"<p>暂无符合条件的候选。</p>"}
+  <h4>发送记录</h4>
+  ${digest.runs.map(run=>`<p>${esc(localTime(run.started_at))} · ${esc(statuses[run.status]||run.status)} · ${esc(run.paper_count)} 篇</p>`).join("")||"<p>暂无发送记录。</p>"}`;
+}
+
 $("save-watch").onclick=e=>busy(e.target,async()=>{await api("/api/watchlist",{query:$("search-query").value,interval_minutes:Number($("watch-interval").value),refresh_limit:Number($("watch-limit").value),enabled:$("watch-enabled").checked});await loadWatches();toast("追踪配置已保存。默认未启用时不会后台联网。");});
 
 $("jump-page").onclick=e=>busy(e.target,async()=>{const page=Number($("page-jump").value);if(!Number.isInteger(page)||page<1||page>currentPaper.pages.length)throw new Error("页码超出文献范围");await read(currentPaper.id,page);});

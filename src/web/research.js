@@ -3,6 +3,16 @@ const modeLabels={deterministic_workflow:"确定性文献工作流 · 未调用 
 const supportLabels={fully_supported:"完整原文支持",partially_supported:"部分支持 · 需复核",evidence_conflict:"差异/冲突候选 · 需复核",insufficient_evidence:"缺乏证据",cannot_judge:"无法判断"};
 const reasonLabels={complete_source_quotation_only:"与完整来源摘录一致",source_fragment_or_heading_not_complete_statement:"来源为片段或标题，暂不发布结论",numeric_discrepancy_candidate_not_general_contradiction_proof:"数值不同，需核对实验配置",cross_version_quantity_discrepancy_requires_review:"不同版本的数值证据需要复核",paraphrase_not_independently_verified:"改写尚未得到独立核验",no_lexical_support_signal:"未找到支持这项断言的线索",only_some_claim_atoms_are_complete_quotes:"仅部分断言可对应原文",invalid_claim_or_citation_version:"断言或引用版本不一致",unverifiable_quote:"引文无法在来源中核对",missing_claim_or_citation:"缺少断言或来源"};
 let lastResearchRun=null;
+let reviewField=null;
+const reviewMarks=new Map();
+const reviewFields={accelerators:"GPU / TPU 数量",batch_size:"批大小",measured_power:"实测功耗"};
+const reviewStatuses={
+ insufficient:"证据不足。当前来源未全部找到匹配的候选。",
+ single_source:"当前只有一个来源，可复核原文。",
+ different_units:"检测到不同单位或设备口径，请分别核对条件后再比较。",
+ conditions_unconfirmed:"已找到候选，实验条件和可比性仍需人工核对。"
+};
+const reviewOptions={pending:"待人工复核",checked:"已人工核对来源",rejected:"不采用"};
 
 function researchBody(useModel){
  const policy=$("research-version").value;
@@ -22,7 +32,69 @@ for(const id of ["answer","version-facts"]){
  });
 }
 
+function renderEvidenceReview(review,runId){
+ if(!review)return;
+ const panel=$("evidence-review");
+ const field=reviewField||review.focus;
+ const comparison=review.fields[field];
+ const markKey=paperId=>field+":"+paperId;
+ panel.innerHTML='<h3>证据复核卡</h3><p>从本次检索保留的原文提取条件候选。请核对指标定义、测量范围和上下文。</p>'+
+  '<label>复核字段 <select id="review-field">'+Object.entries(reviewFields).map(([key,label])=>
+   '<option value="'+key+'"'+(key===field?' selected':'')+'>'+esc(label)+'</option>').join("")+'</select></label>'+
+  '<p role="status">'+esc(reviewStatuses[comparison.status])+'</p>'+
+  '<div class="review-cards">'+comparison.sources.map(source=>{
+   const version=source.version==null?"版本未知":"v"+source.version;
+   const label=source.title||source.paper_id;
+   const matches=source.observations.map(item=>
+    '<details><summary>'+esc(item.quote)+' · 第 '+esc(item.page)+' 页</summary>'+
+    '<blockquote>'+esc(item.excerpt)+'</blockquote>'+
+    sourceButton(source.paper_id,item.page,item.chunk_id,"定位原文")+'</details>'
+   ).join("");
+   const selected=reviewMarks.get(markKey(source.paper_id))||"pending";
+   return '<article class="evidence"><h4>'+esc(label)+' · '+esc(version)+'</h4>'+
+    (matches||'<p>本次证据中未找到该字段。</p>')+
+    '<label>人工复核 <select data-review-source="'+esc(source.paper_id)+'">'+Object.entries(reviewOptions).map(([key,name])=>
+     '<option value="'+key+'"'+(key===selected?' selected':'')+'>'+esc(name)+'</option>').join("")+
+    '</select></label></article>';
+  }).join("")+'</div>'+
+  '<button type="button" id="export-evidence-review"'+(comparison.sources.length?'':' disabled')+'>导出当前字段 CSV</button>';
+ $("review-field").onchange=event=>{
+  reviewField=event.target.value;
+  renderEvidenceReview(review,runId);
+  $("review-field").focus();
+ };
+ panel.querySelectorAll("[data-review-source]").forEach(select=>select.onchange=event=>{
+  reviewMarks.set(markKey(select.dataset.reviewSource),event.target.value);
+ });
+ $("export-evidence-review").onclick=()=>{
+  const rows=[["运行 ID","研究问题","字段","比较提示","论文","论文 ID","版本","物理页码","证据块 ID","提及原文","原文上下文","人工复核"]];
+  for(const source of comparison.sources){
+   const observations=source.observations.length?source.observations:[{}];
+   for(const item of observations){
+    rows.push([runId,review.question,reviewFields[field],reviewStatuses[comparison.status],
+     source.title,source.paper_id,source.version,item.page,item.chunk_id,item.quote,item.excerpt,
+     reviewOptions[reviewMarks.get(markKey(source.paper_id))||"pending"]]);
+   }
+  }
+  const csv=rows.map(row=>row.map(value=>{
+   const cell=String(value??"");
+   const safe=/^\s*[=+@-]|^[\t\r\n]/.test(cell)?"'"+cell:cell;
+   return '"'+safe.replaceAll('"','""')+'"';
+  }).join(",")).join("\r\n");
+  const url=URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
+  const link=document.createElement("a");
+  link.href=url;
+  link.download="researchtrace-review-"+runId+".csv";
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+ };
+}
+
 function renderResearch(result){
+ if(lastResearchRun!==result.run_id){
+  reviewField=null;
+  reviewMarks.clear();
+ }
  lastResearchRun=result.run_id;
  const synthesis=result.synthesis||{claims:[],audit:[]},context=result.version_context||{},accounting=result.accounting||{};
  const evidence=result.evidence||[];
@@ -42,6 +114,8 @@ function renderResearch(result){
   `<h3>证据与版本</h3>`+evidence.map(item=>`<article class="evidence"><small>${esc(item.title)} / v${esc(item.source_version||"?")} / 第${esc(item.page)}页</small><blockquote>${esc(item.text)}</blockquote>${sourceButton(item.paper_id,item.page,item.id,"定位原文")}</article>`).join("")+
   `<p>本工作流预留 ${accounting.attempts_reserved||0} 次模型请求；实际费用 ${accounting.actual_cost_usd===null||accounting.actual_cost_usd===undefined?'未知 / 未计价':esc(accounting.actual_cost_usd)+' USD'}。缺少usage/单价时不填0。</p>`;
  $("resume-research").onclick=event=>busy(event.target,async()=>renderResearch(await api(`/api/research/${lastResearchRun}/resume`,{})));
+ $("answer").insertAdjacentHTML("afterbegin",'<section id="evidence-review"></section>');
+ renderEvidenceReview(result.evidence_review,result.run_id);
 }
 $("ask-button").onclick=event=>busy(event.target,async()=>renderResearch(await api("/api/research",researchBody(false))));
 $("workflow-button").onclick=event=>busy(event.target,async()=>renderResearch(await api("/api/research",researchBody($("use-model").checked))));
