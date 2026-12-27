@@ -1,4 +1,120 @@
 "use strict";
+titles.subscribe="设置你的每日科研简报";
+(() => {
+ const form=$("sub-form"), action=$("sub-action"), code=$("sub-code"), submit=$("sub-submit");
+ const inputs=[$("sub-email"),action,$("sub-topic"),$("sub-time")];
+ const status=$("sub-status");
+ let challenge=null;
+ function sync(){
+  const remove=action.value==="remove";
+  $("sub-settings").hidden=remove;
+  $("sub-help").hidden=remove;
+  inputs.forEach((el,i)=>el.disabled=!!challenge||(remove&&i>=2));
+  $("sub-check").hidden=!challenge;
+  code.disabled=!challenge;
+  code.required=!!challenge;
+  submit.textContent=challenge?(remove?"确认退订":"确认订阅"):"发送验证码";
+ }
+ form.onreset=()=>{challenge=null;status.textContent="";queueMicrotask(sync)};
+ action.onchange=sync;
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  if(submit.disabled)return;
+  const body={email:inputs[0].value.trim(),action:action.value};
+  if(action.value==="save")Object.assign(body,{topic:inputs[2].value,daily_at:inputs[3].value});
+  submit.disabled=$("sub-reset").disabled=true;
+  inputs.forEach(el=>el.disabled=true);
+  status.textContent="正在提交…";
+  try{
+   if(!challenge){
+    const result=await api("/api/subscriptions/request",body);
+    challenge=result.challenge;
+    status.textContent="验证码已提交至邮件服务器，10 分钟内有效。请检查收件箱或垃圾邮件。";
+    sync();code.focus();
+   }else{
+    const result=await api("/api/subscriptions/confirm",{...body,challenge,code:code.value});
+    form.reset();
+    status.textContent=result.status==="removed"?"已退订。":"订阅已保存。下次推送 "+localTime(result.next_due_at);
+   }
+  }catch(err){status.textContent=err.message}
+  finally{submit.disabled=$("sub-reset").disabled=false;sync()}
+ };
+ sync();
+})();
+// Reports stay in this tab. Only display explicit counts and rates from scored output.
+(() => {
+ const metrics = {
+  answer_correctness:["回答正确率","回答"], task_success_rate:["任务成功率","任务"],
+  version_consistency:["版本一致率","适用回答"], citation_precision:["引用精确率","引文"],
+  citation_recall:["引用召回率","必要证据单元"], evidence_support_rate:["证据支持率","可判定事实"],
+  hallucination_rate:["幻觉率","可判定事实"]
+ };
+ const selector = $("score-metric"), input = $("score-file");
+ for (const [key,[name]] of Object.entries(metrics)) selector.add(new Option(name,key));
+ let results = [];
+ const count = v => Number.isSafeInteger(v) && v >= 0;
+ const rate = v => Number.isFinite(v) && v >= 0 && v <= 1;
+ const percent = v => v === null ? "—" : (100 * v).toFixed(1) + "%";
+ const value = (r,key) => typeof r[key] === "object" && r[key] !== null ? r[key].value : r[key];
+ function valid([name,r]) {
+  const c = r?.review_coverage, total = r?.completed_real_endpoint, done = r?.human_reviewed_answers;
+  if (!name || !c || !count(total) || !count(done) || done > total || c.pending !== total - done ||
+      c.rate !== (total ? done / total : null)) return false;
+  return Object.keys(metrics).every(key => {
+   const n = c.denominators?.[key], v = value(r,key);
+   if (!count(n) || (n > 0 ? !rate(v) : v !== null) || (!done && n)) return false;
+   if (["answer_correctness","task_success_rate","version_consistency"].includes(key)) {
+    return r[key]?.n === n && n <= done;
+   }
+   return true;
+  });
+ }
+ function render() {
+  const key = selector.value, [label,unit] = metrics[key];
+  $("score-label").textContent = label;
+  $("score-rows").innerHTML = results.map(([name,r]) => {
+   const c = r.review_coverage;
+   const bar = c.rate === null ? "" : '<progress aria-label="审阅覆盖率" max="1" value="'+c.rate+'"></progress>';
+   return '<tr><td>'+esc(name)+'</td><td>'+r.human_reviewed_answers+' / '+r.completed_real_endpoint+
+    '</td><td>'+c.pending+'</td><td>'+bar+percent(c.rate)+'</td><td>'+percent(value(r,key))+
+    '</td><td>'+c.denominators[key]+'</td></tr>';
+  }).join("");
+  $("score-note").textContent = "分母单位为"+unit+"。覆盖率仅统计真实端点已完成的回答。横线表示没有适用样本。";
+ }
+ function clear() {
+  results = [];
+  $("score-result").hidden = $("score-clear").hidden = true;
+  $("score-status").textContent = $("score-integrity").textContent = "";
+  $("score-rows").replaceChildren();
+  input.value = "";
+ }
+ selector.onchange = render;
+ $("score-clear").onclick = clear;
+ $("score-open").onclick = () => input.click();
+ input.onchange = async () => {
+  const file = input.files[0];
+  if (!file) return;
+  clear();
+  $("score-open").disabled = true;
+  try {
+   if (file.size > 2 * 1024 * 1024) throw Error();
+   const report = JSON.parse(await file.text());
+   if (!report.results || Array.isArray(report.results)) throw Error();
+   results = Object.entries(report.results);
+   if (!results.length || !results.every(valid)) throw Error();
+   render();
+   $("score-status").textContent = file.name;
+   $("score-integrity").textContent = report.run_integrity === "verified_v1"
+    ? "报告标记为已通过批次检查。浏览器未重新核对原始记录。" : "报告未标明已通过新版批次检查。";
+   $("score-result").hidden = $("score-clear").hidden = false;
+  } catch {
+   clear();
+   $("score-status").textContent = "无法读取。请选择不超过 2 MB、包含审阅覆盖率的新版评分报告。";
+  } finally {
+   $("score-open").disabled = false;
+  }
+ };
+})();
 const modeLabels={deterministic_workflow:"确定性文献工作流 · 未调用 LLM",extractive_fallback:"模型流程不可用 · 仅返回原文摘录",real_llm_native_tools:"真实模型原生工具流程",real_llm_rag_compatibility:"真实模型 RAG 兼容模式 · 非原生规划"};
 const supportLabels={fully_supported:"完整原文支持",partially_supported:"部分支持 · 需复核",evidence_conflict:"差异/冲突候选 · 需复核",insufficient_evidence:"缺乏证据",cannot_judge:"无法判断"};
 const reasonLabels={complete_source_quotation_only:"与完整来源摘录一致",source_fragment_or_heading_not_complete_statement:"来源为片段或标题，暂不发布结论",numeric_discrepancy_candidate_not_general_contradiction_proof:"数值不同，需核对实验配置",cross_version_quantity_discrepancy_requires_review:"不同版本的数值证据需要复核",paraphrase_not_independently_verified:"改写尚未得到独立核验",no_lexical_support_signal:"未找到支持这项断言的线索",only_some_claim_atoms_are_complete_quotes:"仅部分断言可对应原文",invalid_claim_or_citation_version:"断言或引用版本不一致",unverifiable_quote:"引文无法在来源中核对",missing_claim_or_citation:"缺少断言或来源"};

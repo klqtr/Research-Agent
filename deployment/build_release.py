@@ -13,7 +13,7 @@ DEPLOYMENT = ROOT / "deployment"
 FILES = (
     "Dockerfile", "docker-compose.yml", ".env.example", "judge_web.py", "requirements.in",
     "verify_wheelhouse.py", "configure-model.sh", "nginx/policy.conf", "nginx/judge.conf", "nginx/http.conf",
-    "nginx/https.conf",
+    "nginx/https.conf", "configure_mail.py",
 )
 SAMPLE_HASHES = {
     "data/papers/1706.03762v1.pdf": "0a9bff1be3575cf9fe26a4a3d3a9175bc791ecec90de8b9deba4cff75d2b9476",

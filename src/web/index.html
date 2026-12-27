@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>研证 ResearchTrace</title><link rel="stylesheet" href="/style.css"></head>
-<body><aside><a class="brand" href="/">研证<span>ResearchTrace</span></a><div class="eyebrow">EVIDENCE BEFORE ANSWERS</div><nav><button class="active" data-view="library">01　文献工作台</button><button data-view="ask">02　证据问答</button><button data-view="graph">03　引用与前沿</button><button data-view="search">04　检索与追踪</button><button data-view="copilot">05　写作与数据</button></nav><div class="aside-bottom"><span class="dot"></span><span id="status">连接本地服务…</span><p>每个结论，都应回到原文。</p><a href="/docs" target="_blank">API 文档 ↗</a></div></aside>
+<body><aside><a class="brand" href="/">研证<span>ResearchTrace</span></a><div class="eyebrow">EVIDENCE BEFORE ANSWERS</div><nav><button class="active" data-view="library">01　文献工作台</button><button data-view="ask">02　证据问答</button><button data-view="graph">03　引用与前沿</button><button data-view="search">04　检索与追踪</button><button data-view="copilot">05　写作与数据</button><button data-view="scores">06　评测报告</button><button data-view="subscribe">07　科研订阅</button></nav><div class="aside-bottom"><span class="dot"></span><span id="status">连接本地服务…</span><p>每个结论，都应回到原文。</p><a href="/docs" target="_blank">API 文档 ↗</a></div></aside>
 <main><header><div><div class="eyebrow">RESEARCH WORKSPACE / 研究工作空间</div><h1 id="view-title">从文献出发，让研究有据可查。</h1></div><div class="badge" id="model-badge">正在检测运行模式</div></header><div class="notice">实验原型 · 文献证据、确定性算法与真实模型模式分别标记。当前能力与限制请参阅项目 README。</div>
 <section id="library" class="view active"><div class="stats"><article><span>文献库</span><b id="paper-count">0</b><small>保留原始 PDF 与来源锚点</small></article><article><span>版本检查</span><b>正文优先</b><small>不会依据文件名静默覆盖</small></article><article><span>证据链</span><b>页码 · 段落</b><small>定位原文，复核每一处引用</small></article></div><div class="section-heading"><div><h2>你的研究文献</h2><p>导入 PDF，比较版本，再开始有证据的探索。</p></div><label class="primary upload">＋ 导入 PDF<input type="file" id="upload" accept="application/pdf" multiple hidden></label></div><div id="papers" class="paper-grid"></div><div class="panel version-panel"><h2>比较文献版本</h2><p>并排选择文献，查看真实正文块差异。</p><div class="inline"><select id="version-first" aria-label="原版本"></select><select id="version-second" aria-label="对比版本"></select><button id="diff-button">比较差异</button></div><pre id="diff-output"></pre><div id="version-facts"></div></div><div id="reader" class="panel hidden"><div class="section-heading"><h2 id="reader-title">联动阅读</h2><button id="close-reader">关闭</button></div><div class="reader-controls"><button id="translate-page">翻译当前页</button><label>术语表（英文=译文；分号分隔）<input id="translation-glossary" placeholder="attention=注意力; retrieval=检索"></label><button id="analyze-page">提取当前页结构</button><button id="back-citation" class="hidden">返回引文正文</button><span>PDF 按页渲染 + 原文证据；正文与译文可同步滚动</span></div><div class="reader-layout"><div><div class="pdf-scroll"><img id="pdf-page" alt="论文原始版式页图与证据框"></div><div class="page-nav"><button id="prev-page">上一页</button><span id="page-label"></span><input id="page-jump" type="number" min="1" value="1" aria-label="跳转页码"><button id="jump-page">跳转</button><button id="next-page">下一页</button><a id="original-link" target="_blank">原始 PDF ↗</a></div><div id="headings"></div><div id="page-analysis" class="structure-panel hidden"></div></div><div class="parallel"><div id="original" class="scroll-pane"></div><div id="translation" class="scroll-pane muted">翻译需要已启用的真实模型。</div></div></div></div></section>
 <section id="ask" class="view"><div class="two-col"><div class="panel"><div class="eyebrow">TRACEABLE QUESTION ANSWERING</div><h2>把问题交给证据</h2><p>支持英文关键词和部分中文术语映射。跨篇问题会分配文献检索配额。</p><label>问题<textarea id="question" placeholder="Compare the training hardware and batch size across these papers."></textarea></label><div class="research-options"><label>证据版本策略<select id="research-version"><option value="latest">本次文献集的最新版本</option><option value="all">同时保留全部版本</option><option value="explicit">指定修订版本</option></select></label><label>指定版本号<input id="explicit-version" type="number" min="1" value="1"></label></div><div id="paper-choices"></div><label class="check"><input type="checkbox" id="use-model">使用已授权的真实模型综合证据</label><label class="check"><input type="checkbox" id="research-network">允许将当前问题主题词发送至 arXiv 检索元数据</label><button class="primary" id="ask-button">检索原文证据 ↗</button><button id="workflow-button">执行版本感知 Agent</button><div class="model-controls"><button id="model-status">查看模型与预算</button><button id="model-health">检查模型连接</button><label class="check"><input type="checkbox" id="allow-capability-probe">允许两次真实能力探测，计入模型预算</label><button id="model-capabilities">探测 JSON / 工具能力</button><pre id="model-details"></pre></div><div id="trace" class="trace"></div></div><div id="answer" class="panel output"><div class="empty"><h2>证据将出现在这里</h2><p>每个片段都附有论文、页码和原文跳转。</p></div></div></div></section>
@@ -10,4 +10,44 @@
 BM25,0.65
 Fusion,0.72
 Full,0.78</textarea><p>默认预填是界面样例，不是项目实验结果；导入后按实际CSV计算。</p><button class="primary" id="csv-button">分析并绘图</button><svg id="chart" viewBox="0 0 600 330" aria-label="CSV 数值图表"></svg><div id="caption"></div></div></div></section>
+<section id="subscribe" class="view">
+  <div class="panel">
+    <div class="eyebrow">DAILY DIGEST / 每日论文简报</div>
+    <h2>把研究方向送进收件箱</h2>
+    <p>每天从 arXiv 选取最多 5 篇新论文或版本更新，附推荐理由和原文链接。没有匹配时也会提醒。</p>
+    <form id="sub-form" autocomplete="off">
+      <label>接收邮箱<input id="sub-email" type="email" required maxlength="254" placeholder="name@example.com"></label>
+      <label>操作<select id="sub-action"><option value="save">订阅或更新</option><option value="remove">退订</option></select></label>
+      <div id="sub-settings">
+        <label>研究方向<input id="sub-topic" required maxlength="120" placeholder="例如 brain computer interface"></label>
+        <label>北京时间<input id="sub-time" type="time" value="08:00" required></label>
+      </div>
+      <p id="sub-help">每个邮箱保留一个方向。建议使用英文短语，关键词将发送至 arXiv 检索。验证后会覆盖该邮箱原有的设置。</p>
+      <div id="sub-check" hidden><label>邮箱验证码<input id="sub-code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" placeholder="8 位数字"></label></div>
+      <div class="inline"><button class="primary" id="sub-submit" type="submit">发送验证码</button>
+        <button type="reset" id="sub-reset">重新填写</button></div>
+      <p role="status" id="sub-status"></p>
+    </form>
+  </div>
+</section>
+<section id="scores" class="view">
+  <div class="panel">
+    <div class="eyebrow">EVALUATION / 人工审阅</div>
+    <h2>打开评分报告</h2>
+    <p>选择评分脚本生成的 scored_*.json。文件仅在当前浏览器中读取，不上传或保存。</p>
+    <div class="inline"><button id="score-open" class="primary">选择 JSON 文件</button>
+      <input type="file" id="score-file" accept=".json,application/json" hidden>
+      <button id="score-clear" hidden>清除报告</button><span id="score-status" role="status"></span>
+    </div>
+  </div>
+  <div id="score-result" hidden>
+    <div class="section-heading"><div><h2>方案对照</h2><p id="score-integrity"></p></div>
+      <label>比较指标<select id="score-metric"></select></label></div>
+    <div class="panel score-scroll">
+      <table><thead><tr><th>方案</th><th>已审 / 完成</th><th>待审</th><th>审阅覆盖率</th><th id="score-label"></th><th>有效分母</th></tr></thead>
+      <tbody id="score-rows"></tbody></table>
+      <p id="score-note"></p>
+    </div>
+  </div>
+</section>
 <footer>研证 / RESEARCHTRACE <span>可溯源 · 可复核 · 可恢复</span></footer></main><div id="toast" role="status" class="hidden"></div><script src="/app.js"></script><script src="/graph.js"></script><script src="/research.js"></script></body></html>

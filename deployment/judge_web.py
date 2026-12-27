@@ -11,7 +11,6 @@ def replace_once(path: Path, original: str, replacement: str) -> None:
 
 
 web = Path("src/web")
-replace_once(web / "index.html", 'class="watch-config"', 'class="watch-config hidden"')
 replace_once(web / "index.html", '<button id="model-health">', '<button id="model-health" hidden>')
 replace_once(
     web / "index.html",
@@ -19,4 +18,7 @@ replace_once(
     '<label class="check hidden"><input type="checkbox" id="allow-capability-probe">',
 )
 replace_once(web / "index.html", '<button id="model-capabilities">', '<button id="model-capabilities" hidden>')
+# The operator uses the same assets and model restrictions, with watch controls.
+(web / "owner.html").write_bytes((web / "index.html").read_bytes())
+replace_once(web / "index.html", 'class="watch-config"', 'class="watch-config hidden"')
 replace_once(web / "app.js", "async function loadWatches(){", "async function loadWatches(){\n if (document.querySelector('.watch-config').classList.contains('hidden')) return;")

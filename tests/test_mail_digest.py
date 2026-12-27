@@ -18,6 +18,82 @@ def settings_for(tmp_path):
                    mail_to="reader@example.invalid", mail_user="", mail_password="")
 
 
+def test_beijing_reminder_survives_restart_skips_missed_days_and_keeps_time(tmp_path):
+    now = [datetime(2026, 12, 1, 23, 59, tzinfo=timezone.utc)]
+    settings = settings_for(tmp_path)
+    repo = WatchRepository(Store(tmp_path))
+    wid = repo.create("attention")["id"]
+    sent = Mock()
+    search = Mock(return_value=[])
+
+    def restart():
+        return PaperDigestService(repo, settings, search=search, sender=sent, clock=lambda: now[0])
+
+    service = restart()
+    sub = service.update(wid, True, "daily", "08:00")
+    assert sub["next_due_at"] == "2026-12-02T00:00:00+00:00"
+    service.tick()
+    search.assert_not_called()
+    now[0] += timedelta(minutes=4)
+    service = restart()
+    service.tick()
+    service.tick()
+    sent.assert_called_once_with("attention", [])
+    assert service.history(wid)[0]["status"] == "accepted"
+    assert service.subscriptions()[wid]["next_due_at"] == "2026-12-03T00:00:00+00:00"
+    now[0] += timedelta(days=3, minutes=-4)
+    service.tick()
+    assert sent.call_count == 1
+    now[0] += timedelta(minutes=1)
+    search.return_value = [paper(1, now[0])]
+    service.tick()
+    assert sent.call_count == 2 and sent.call_args.args[1][0]["version"] == 1
+    search.side_effect = httpx.ReadTimeout("fixture")
+    now[0] += timedelta(days=1)
+    service.tick()
+    assert sent.call_count == 2 and service.history(wid)[0]["status"] == "search_failed"
+
+
+def test_reminder_api_validates_time_and_does_not_disclose_recipient(tmp_path):
+    app = create_app(settings_for(tmp_path))
+    with TestClient(app) as client:
+        wid = client.post("/api/watchlist", json={"query": "attention"}).json()["id"]
+        path = f"/api/watchlist/{wid}/mail"
+        body = {"enabled": True, "cadence": "daily", "daily_at": "00:15"}
+        for invalid in ("24:00", "09:60", "8:30", ""):
+            assert client.patch(path, json=body | {"daily_at": invalid}).status_code == 400
+        assert client.patch(path, json=body | {"cadence": "weekly"}).status_code == 400
+        assert client.patch(path, json=body).json()["daily_at"] == "00:15"
+        assert "reader@example.invalid" not in client.get("/api/watchlist").text
+        assert client.patch(path, json=body | {"enabled": False}).json()["next_due_at"] is None
+
+
+def test_reminder_cancellation_during_search_suppresses_empty_email(tmp_path):
+    repo = WatchRepository(Store(tmp_path))
+    wid = repo.create("attention")["id"]
+    now = [datetime(2026, 12, 1, tzinfo=timezone.utc)]
+    sent = Mock()
+
+    def search(_):
+        service.update(wid, False, "daily", "08:01")
+        return []
+
+    service = PaperDigestService(repo, settings_for(tmp_path), search, sent, lambda: now[0])
+    service.update(wid, True, "daily", "08:01")
+    now[0] += timedelta(minutes=1)
+    service.tick()
+    sent.assert_not_called()
+    assert service.history(wid)[0]["status"] == "cancelled"
+
+
+def test_empty_reminder_message(monkeypatch, tmp_path):
+    smtp = Mock()
+    monkeypatch.setattr("src.mail_digest.smtplib.SMTP_SSL", Mock(return_value=smtp))
+    send_smtp(settings_for(tmp_path), "attention", [])
+    message = smtp.send_message.call_args.args[0]
+    assert "未发现" in message.get_content() and "attention" in message["Subject"]
+
+
 def paper(version, now, identifier="1706.03762"):
     return {"title": "Attention research", "abstract": "attention and neural networks",
             "url": f"http://arxiv.org/abs/{identifier}v{version}", "published": now.isoformat(),

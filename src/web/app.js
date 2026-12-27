@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const localTime = value => value ? new Date(value).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false})+"（北京时间）" : "尚无记录";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let papers = [], currentPaper = null, currentPage = 1;
-const titles = {library:"从文献出发，让研究有据可查。",ask:"先找到证据，再形成结论。",graph:"看见文献之间的真实联系。",search:"把握前沿，保持审慎。",copilot:"让每个研究想法可检验。"};
+const titles = {library:"从文献出发，让研究有据可查。",ask:"先找到证据，再形成结论。",graph:"看见文献之间的真实联系。",search:"把握前沿，保持审慎。",copilot:"让每个研究想法可检验。",scores:"查看审阅覆盖率与评测结果"};
 function toast(text) { $("toast").textContent=text;$("toast").classList.remove("hidden");setTimeout(()=>$("toast").classList.add("hidden"),7000); }
 async function api(url,body,method) { const response=await fetch(url,{method:method||(body?"POST":"GET"),headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});const data=await response.json();if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:data.error||JSON.stringify(data));return data; }
 async function busy(button,action) {button.disabled=true;try{await action();}catch(e){toast(e.message);}finally{button.disabled=false;}}
@@ -67,6 +67,9 @@ $("analyze-page").onclick=e=>busy(e.target,async()=>{
 async function loadWatches(){
  const r=await api("/api/watchlist");
  $("watch-list").innerHTML=r.watches.map(w=>`<article class="evidence"><h3>${esc(w.query)}</h3><p>${w.enabled?"已启用":"已停用"} · 已刷新${w.runs_count}/${w.refresh_limit}次 · 间隔${w.interval_minutes}分钟</p><p>上次成功：${esc(w.last_success_at?localTime(w.last_success_at):"尚未成功刷新")} ${w.last_error?"；最近错误："+esc(w.last_error):""}</p><button data-watch-action="toggle" data-watch-id="${w.id}">${w.enabled?"停用自动追踪":w.runs_count>=w.refresh_limit?"增加2次并启用":"启用自动追踪"}</button> <button data-watch-action="refresh" data-watch-id="${w.id}">立即刷新（计入次数）</button> <button data-watch-action="history" data-watch-id="${w.id}">查看真实快照</button>${digestControls(w,r.mail_ready)}</article>`).join("")||"<p>没有追踪主题，系统不会进行后台检索。</p>";
+ document.querySelectorAll("[data-digest-cadence]").forEach(select=>{
+  select.onchange=()=>{select.closest(".digest-controls").querySelector("[data-reminder]").hidden=select.value!=="reminder"};
+ });
  document.querySelectorAll("[data-watch-action]").forEach(button=>button.onclick=()=>busy(button,async()=>{
   const w=r.watches.find(w=>String(w.id)===button.dataset.watchId),action=button.dataset.watchAction;
   if(action==="toggle"){
@@ -76,9 +79,11 @@ async function loadWatches(){
    const result=await api(`/api/watchlist/${w.id}/refresh`,{});toast(result.status==="completed"?`已完成真实刷新，${result.new_count}个新版本/条目`:"刷新失败，错误已保存，没有使用模拟论文。");await loadWatches();
   }else if(action==="mail-save"){
    const form=button.closest(".digest-controls");
+   const mode=form.querySelector("[data-digest-cadence]").value;
    await api(`/api/watchlist/${w.id}/mail`,{
     enabled:form.querySelector("[data-digest-enabled]").checked,
-    cadence:form.querySelector("[data-digest-cadence]").value
+    cadence:mode==="reminder"?"daily":mode,
+    daily_at:mode==="reminder"?form.querySelector("[data-digest-time]").value:null
    },"PATCH");
    await loadWatches();
    toast("论文邮件设置已保存。");
@@ -97,7 +102,15 @@ function digestControls(watch,ready){
   <h4>论文邮件简报</h4>
   <p>${!ready?"邮件服务未配置，可以先预览。":settings.enabled?"下次检查 "+esc(localTime(settings.next_due_at)):"邮件推送已关闭。"}</p>
   <label class="check"><input type="checkbox" data-digest-enabled ${settings.enabled?"checked":""} ${!ready&&!settings.enabled?"disabled":""}> 启用邮件推送</label>
-  <label>频率 <select data-digest-cadence><option value="weekly">每周</option><option value="daily" ${settings.cadence==="daily"?"selected":""}>每天</option></select></label>
+  <label>频率 <select data-digest-cadence>
+   <option value="reminder" ${!watch.mail_digest||settings.daily_at?"selected":""}>每日定时提醒</option>
+   <option value="daily" ${settings.cadence==="daily"&&!settings.daily_at?"selected":""}>每天仅有更新时</option>
+   <option value="weekly" ${settings.cadence==="weekly"?"selected":""}>每周仅有更新时</option>
+  </select></label>
+  <div data-reminder ${watch.mail_digest&&!settings.daily_at?"hidden":""}>
+   <label>发送时间（北京时间） <input type="time" data-digest-time value="${esc(settings.daily_at||"08:00")}"></label>
+   <p>每天检索 arXiv，向服务端配置的邮箱推荐最多 5 篇论文。没有新结果也会提醒，检索失败时仅记录错误。请保持服务运行。</p>
+  </div>
   <button data-watch-action="mail-save" data-watch-id="${watch.id}">保存邮件设置</button>
   <button data-watch-action="mail-preview" data-watch-id="${watch.id}">预览简报与发送记录</button>
  </section>`;

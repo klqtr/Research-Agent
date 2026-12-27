@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from .agent import answer
 from .config import Settings
 from .mail_digest import PaperDigestService, smtp_ready
+from .subscriptions import Subscriptions, SubscriptionRequest, Confirmation
 from .model import ModelClient, ModelUnavailable
 from .parsing import duplicates, parse_pdf
 from .planner import workflow
@@ -27,6 +28,7 @@ from .research_map import research_map
 from .tools import csv_analysis, diff_versions, download_arxiv_pdf, future_work, graph, recommend_results, search_arxiv, writing_outline
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)  # arXiv URLs include private subscription queries.
 
 
 def create_app(settings=None):
@@ -34,10 +36,12 @@ def create_app(settings=None):
     store = Store(settings.data_dir)
     watch_service = WatchService(store)
     digest_service = PaperDigestService(watch_service.repo, settings)
+    subscriptions = Subscriptions(watch_service.repo, settings)
 
     @asynccontextmanager
     async def lifespan(app):
         tasks = [asyncio.create_task(watch_loop(service)) for service in (watch_service, digest_service)]
+        tasks.append(asyncio.create_task(watch_loop(subscriptions, interval=5)))
         try:
             yield
         finally:
@@ -49,6 +53,15 @@ def create_app(settings=None):
     app.state.store, app.state.settings = store, settings
     app.state.watch_service = watch_service
     app.state.digest_service = digest_service
+    app.state.subscriptions = subscriptions
+
+    @app.post("/api/subscriptions/request")
+    def request_code(req: SubscriptionRequest):
+        return subscriptions.request(req)
+
+    @app.post("/api/subscriptions/confirm")
+    def confirm_subscription(req: Confirmation):
+        return subscriptions.confirm(req)
 
     @app.exception_handler(ValueError)
     async def bad_input(request, exc):
@@ -327,10 +340,11 @@ def create_app(settings=None):
     class DigestUpdate(BaseModel):
         enabled: bool
         cadence: str = Field(default="weekly", pattern="^(daily|weekly)$")
+        daily_at: str | None = None
 
     @app.patch("/api/watchlist/{watch_id}/mail")
     def update_digest(watch_id: int, req: DigestUpdate):
-        return digest_service.update(watch_id, req.enabled, req.cadence)
+        return digest_service.update(watch_id, req.enabled, req.cadence, req.daily_at)
 
     @app.get("/api/watchlist/{watch_id}/mail")
     def preview_digest(watch_id: int):

@@ -157,7 +157,7 @@ class WatchService:
         return results
 
 
-async def watch_loop(service):
+async def watch_loop(service, interval=60):
     # No watches are created or enabled on startup. An empty/disabled list never
     # causes a network call. Each activation has an explicit <=48 refresh budget.
     while True:
@@ -165,4 +165,4 @@ async def watch_loop(service):
             await asyncio.to_thread(service.tick)
         except Exception as exc:
             logging.warning("%s scheduler iteration failed: %s", type(service).__name__, type(exc).__name__)
-        await asyncio.sleep(60)
+        await asyncio.sleep(interval)

@@ -13,6 +13,7 @@ __pycache__/
 credentials.json
 service-account*.json
 data/library/
+data/local_web/
 data/uploads/
 *.sqlite3
 *.sqlite3-*
@@ -245,3 +246,5 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+*邮箱授权码*
+deep*api.txt

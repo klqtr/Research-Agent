@@ -13,6 +13,18 @@ class BudgetExceeded(RuntimeError):
     pass
 
 
+def reservation_estimate(settings, message_bytes, tools, output):
+    """Shared reservation units, not provider usage or invoiced cost."""
+    units = message_bytes + len(json.dumps(tools).encode("utf-8")) + 128
+    rates = (settings.model_input_usd_per_million, settings.model_output_usd_per_million)
+    if any(rate is not None and (not math.isfinite(rate) or rate < 0) for rate in rates):
+        raise ValueError("模型单价须为有限非负数")
+    cost = None if None in rates else (units * rates[0] + output * rates[1]) / 1_000_000
+    if cost is not None and not math.isfinite(cost):
+        raise ValueError("模型预留费用超出范围")
+    return units + output, cost
+
+
 class ModelBudget:
     def __init__(self, settings, group_id=None):
         self.settings=settings
@@ -36,13 +48,10 @@ class ModelBudget:
         settings=self.settings
         # UTF-8 bytes overestimate common BPE tokenization; not a formal bound
         # for every remote tokenizer. Actual usage remains a separate field.
-        units=len(json.dumps(body.get("messages",[]),ensure_ascii=False).encode("utf-8"))+len(json.dumps(body.get("tools",[])).encode("utf-8"))+128
+        message_bytes=len(json.dumps(body.get("messages",[]),ensure_ascii=False).encode("utf-8"))
         output=body.get("max_tokens",settings.model_max_output_tokens)
-        tokens=units+output
+        tokens,cost=reservation_estimate(settings,message_bytes,body.get("tools",[]),output)
         rates=(settings.model_input_usd_per_million,settings.model_output_usd_per_million)
-        if any(rate is not None and (not math.isfinite(rate) or rate<0) for rate in rates):
-            raise ValueError("模型单价须为有限非负数")
-        cost=None if None in rates else (units*rates[0]+output*rates[1])/1_000_000
         if settings.model_max_cost_usd>0 and cost is None:
             raise BudgetExceeded("设置美元预算时必须同时提供输入/输出单价；没有猜测价格")
         with self.connect() as connection:
